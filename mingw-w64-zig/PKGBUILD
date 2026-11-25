@@ -1,42 +1,90 @@
 # Maintainer:  Matheus Catarino <matheus-catarino@hotmail.com>
+# Contributor: Raed Rizqie <raed.rizqie@gmail.com>
+
+_enable_bootstrap=1
+if (( _enable_bootstrap )); then
+  _zig_bootstrap=1
+fi
+
+if [[ ${MSYSTEM} == CLANG* ]]; then
+  _clangprefix=1
+fi
 
 _realname=zig
 pkgbase=mingw-w64-${_realname}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
-_pkgver=0.16.0
-pkgver=0.16.0.r217
+pkgver=0.17.1
 pkgrel=1
 pkgdesc='A general-purpose programming language and toolchain for maintaining robust, optimal, and reusable software (mingw-w64)'
 arch=('any')
-mingw_arch=() #'clang64' 'clangarm64')
+mingw_arch=('ucrt64' 'clang64' 'clangarm64')
 url='https://ziglang.org'
 msys2_repository_url='https://codeberg.org/ziglang/zig'
 msys2_documentation_url='https://codeberg.org/ziglang/zig?tab=readme-ov-file#readme'
 msys2_references=(
   'archlinux: zig'
+  'gentoo: dev-lang/zig'
 )
 license=('spdx:MIT')
-depends=("${MINGW_PACKAGE_PREFIX}-clang-libs"
-         "${MINGW_PACKAGE_PREFIX}-llvm-libs"
-         "${MINGW_PACKAGE_PREFIX}-zstd")
-makedepends=("${MINGW_PACKAGE_PREFIX}-clang"
-             "${MINGW_PACKAGE_PREFIX}-cmake"
-             "${MINGW_PACKAGE_PREFIX}-ninja"
-             "${MINGW_PACKAGE_PREFIX}-llvm"
-             "${MINGW_PACKAGE_PREFIX}-lld"
-             "git")
-_commit=c47c05386eab5982b0fb20aa58ab80e202e97393
-# source=("https://ziglang.org/download/${pkgver}/zig-${pkgver}.tar.xz"
-source=("${_realname}::git+https://codeberg.org/ziglang/zig#commit=${_commit}")
-sha256sums=('032477abac07d15245d6fa911b88c68031e7d5b110059a7d11f623d2adb1937a')
+makedepends=(
+  "${MINGW_PACKAGE_PREFIX}-clang22"
+  $( (( _clangprefix )) && echo \
+    "${MINGW_PACKAGE_PREFIX}-libc++22" || echo \
+    "${MINGW_PACKAGE_PREFIX}-cc")
+  "${MINGW_PACKAGE_PREFIX}-lld22"
+  "${MINGW_PACKAGE_PREFIX}-llvm22"
+  "${MINGW_PACKAGE_PREFIX}-cmake"
+  "${MINGW_PACKAGE_PREFIX}-ninja"
+  "${MINGW_PACKAGE_PREFIX}-zlib"
+  "${MINGW_PACKAGE_PREFIX}-zstd"
+)
+source=(
+  "https://ziglang.org/download/${pkgver}/${_realname}-${pkgver}.tar.xz"
+  "0001-compiler_rt-avoid-duplicate-fabs.patch"
+  "0002-aarch64-define-windows-peb.patch"
+  "0003-enable-linking-with-stdc++.patch"
+  "0004-fix-linking-in-zig-stage2.patch"
+)
+sha256sums=('1e89bf06610b769a8c77676c6c8d54b093a0db60f4891f2f91014829012f0e24'
+            'ec4ce22297ba730a096740ef77a8d48e83b29a3a9a651f2e47b8dd1c91ba6dd8'
+            '17c2bddfb2688612a0c5b54d380a54ff1349da38af4c3176782ac31bfce593f3'
+            'SKIP'
+            'SKIP')
 
-pkgver() {
-  cd ${_realname}
-  echo "${_pkgver}.r"`git rev-list --count ${_pkgver}..${_commit}`
+if (( _zig_bootstrap )); then
+  options=('!buildflags')
+  makedepends+=("unzip")
+  source+=("https://ziglang.org/download/${pkgver}/${_realname}-${CARCH}-windows-${pkgver}.zip")
+  noextract=("${_realname}-${CARCH}-windows-${pkgver}.zip")
+  if [[ ${MSYSTEM} == CLANGARM64 ]]; then
+    sha256sums+=('4789895bdb1e312a2ea73b2a7c0a0cc8d2ab62ba6976e834a7c54cf443377c15')
+  else
+    sha256sums+=('b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e')
+  fi
+fi
+
+apply_patch_with_msg() {
+  for _patch in "$@"; do
+    msg2 "Applying ${_patch}"
+    patch -Np1 -i "${srcdir}/${_patch}"
+  done
 }
 
-prepare(){
-  cd ${_realname}
+prepare() {
+  if (( _zig_bootstrap )); then
+    unzip -q ${_realname}-${CARCH}-windows-${pkgver}.zip
+    mv ${_realname}-${CARCH}-windows-${pkgver} zig
+  fi
+
+  cd ${_realname}-${pkgver}
+  apply_patch_with_msg \
+    0001-compiler_rt-avoid-duplicate-fabs.patch \
+    0002-aarch64-define-windows-peb.patch \
+    0003-enable-linking-with-stdc++.patch \
+    0004-fix-linking-in-zig-stage2.patch
+
+  # update deprecated cmake keyword
+  sed -e 's|LINK_PUBLIC|PUBLIC|g' -i CMakeLists.txt
 }
 
 build() {
@@ -47,30 +95,87 @@ build() {
     _extra_config+=("-DCMAKE_BUILD_TYPE=Debug")
   fi
 
-  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
-  cmake -Wno-author \
-    -GNinja \
+  local _prefix=$(cygpath -m "${MINGW_PREFIX}")
+  local _zigdir=$(cygpath -m "${srcdir}/zig")
+
+  if (( !_clangprefix )); then
+    local _gccver=$(gcc -dumpversion)
+    local _gccdir=$(cygpath -m $(gcc -print-file-name=libgcc_eh.a | xargs dirname))
+
+    _extra_config+=("-DZIG_EXTRA_BUILD_ARGS=--search-prefix;${_gccdir}")
+  fi
+
+  if (( _clangprefix )); then
+    CFLAGS+=" -isystem ${_prefix}/include"
+    CXXFLAGS+=" -isystem ${_prefix}/opt/llvm22/include/c++/v1 -isystem ${_prefix}/opt/llvm22/include -isystem ${_prefix}/include"
+    LDFLAGS+=" -L${_prefix}/opt/llvm22/lib -L${_prefix}/lib"
+  else
+    if (( _zig_bootstrap )); then
+      _extra_config+=("-DZIG_SYSTEM_LIBCXX=stdc++")
+      CFLAGS+=" -isystem ${_prefix}/include"
+      CXXFLAGS+=" -isystem ${_prefix}/include/c++/${_gccver} -isystem ${_prefix}/include -isystem ${_prefix}/opt/llvm22/include"
+    else
+      CFLAGS+=" -I${_prefix}/include"
+      CXXFLAGS+=" -I${_prefix}/include/c++/${_gccver} -I${_prefix}/include -I${_prefix}/opt/llvm22/include"
+    fi
+    LDFLAGS+=" -L${_prefix}/opt/llvm22/lib -L${_prefix}/lib"
+  fi
+
+  if (( _zig_bootstrap )); then
+    _extra_config+=("-DZIG_AR_WORKAROUND=ON" "-DZIG_STATIC=ON")
+ 
+    CC="${_zigdir}/zig.exe;cc"
+    CXX="${_zigdir}/zig.exe;c++"
+    AR="${_zigdir}/zig.exe"
+  else
+    _extra_config+=("-DZIG_STATIC=OFF")
+
+    if (( _clangprefix )); then
+      _extra_config+=("-DZIG_SYSTEM_LIBCXX=c++")
+
+      CC="${_prefix}/opt/llvm22/bin/clang.exe"
+      CXX="${_prefix}/opt/llvm22/bin/clang++.exe"
+      AR="${_prefix}/opt/llvm22/bin/llvm-ar.exe"
+    else
+      _extra_config+=("-DZIG_SYSTEM_LIBCXX=stdc++")
+
+      CC="${_prefix}/bin/gcc.exe"
+      CXX="${_prefix}/bin/g++.exe"
+      AR="${_prefix}/bin/ar.exe"
+    fi
+  fi
+
+  if (( !_zig_bootstrap  && _clangprefix )); then
+    export PATH="${MINGW_PREFIX}/opt/llvm22/bin:${PATH}"
+  fi
+
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=;-DCMAKE_PREFIX_PATH=;-DCMAKE_C_COMPILER=;-DCMAKE_CXX_COMPILER=" \
+  cmake \
     -DCMAKE_INSTALL_PREFIX=${MINGW_PREFIX} \
-    -DCMAKE_C_COMPILER=${MINGW_PREFIX}/bin/clang.exe \
-    -DCMAKE_CXX_COMPILER=${MINGW_PREFIX}/bin/clang++.exe \
+    -DCMAKE_PREFIX_PATH="${_prefix}/opt/llvm22;${_prefix}" \
+    -DCMAKE_C_COMPILER=${CC} \
+    -DCMAKE_CXX_COMPILER=${CXX} \
+    -DCMAKE_AR=${AR} \
     -DZIG_HOST_TARGET_TRIPLE=${CARCH}-windows-gnu \
     -DZIG_TARGET_TRIPLE=${CARCH}-windows-gnu \
-    -DZIG_SHARED_LLVM=ON \
-    -DZIG_STATIC_ZLIB=OFF \
-    -DZIG_STATIC_ZSTD=OFF \
-    -DZIG_SYSTEM_LIBCXX=c++ \
+    -DZIG_STATIC_LLVM=ON \
+    -DZIG_STATIC_ZLIB=ON \
+    -DZIG_STATIC_ZSTD=ON \
     -DZIG_TARGET_MCPU=baseline \
-    -DZIG_USE_LLVM_CONFIG=ON \
+    -DZIG_USE_LLVM_CONFIG=OFF \
     "${_extra_config[@]}" \
-    -S ${_realname} \
+    -S ${_realname}-${pkgver} \
     -B build-${MSYSTEM}
 
-  cmake --build build-${MSYSTEM}
+  cmake --build build-${MSYSTEM} -v
 }
 
 package() {
-  DESTDIR="${pkgdir}" cmake --install build-${MSYSTEM}
+  DESTDIR=$(cygpath -m "${pkgdir}") cmake --install build-${MSYSTEM}
 
-  install -Dm644 "${srcdir}"/${_realname}/LICENSE \
+  mkdir -p "${pkgdir}"${MINGW_PREFIX}/share/zig
+  mv "${pkgdir}"${MINGW_PREFIX}/doc "${pkgdir}"${MINGW_PREFIX}/share/zig
+
+  install -Dm644 ${_realname}-${pkgver}/LICENSE \
     "${pkgdir}"${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE
 }
