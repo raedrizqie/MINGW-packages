@@ -17,7 +17,7 @@ pkgver=0.17.1
 pkgrel=1
 pkgdesc='A general-purpose programming language and toolchain for maintaining robust, optimal, and reusable software (mingw-w64)'
 arch=('any')
-mingw_arch=('ucrt64' 'clang64' 'clangarm64')
+mingw_arch=('ucrt64' 'clangarm64')
 url='https://ziglang.org'
 msys2_repository_url='https://codeberg.org/ziglang/zig'
 msys2_documentation_url='https://codeberg.org/ziglang/zig?tab=readme-ov-file#readme'
@@ -98,7 +98,9 @@ build() {
   local _prefix=$(cygpath -m "${MINGW_PREFIX}")
   local _zigdir=$(cygpath -m "${srcdir}/zig")
 
-  if (( !_clangprefix )); then
+  if (( _clangprefix )); then
+    _extra_config+=("-DZIG_EXTRA_BUILD_ARGS=--search-prefix;${_prefix}/opt/llvm22")
+  else
     local _gccver=$(gcc -dumpversion)
     local _gccdir=$(cygpath -m $(gcc -print-file-name=libgcc_eh.a | xargs dirname))
 
@@ -118,7 +120,7 @@ build() {
     if (( _zig_bootstrap )); then
       _extra_config+=("-DZIG_SYSTEM_LIBCXX=stdc++")
       CFLAGS+=" -isystem ${_prefix}/include"
-      CXXFLAGS+=" -stdlib=libstdc++ -nostdinc++ -isystem ${_prefix}/include/c++/${_gccver} -isystem ${_prefix}/include/c++/${_gccver}/${CARCH}-w64-mingw32 -isystem ${_prefix}/include -isystem ${_prefix}/opt/llvm22/include"
+      CXXFLAGS+=" -isystem ${_prefix}/include/c++/${_gccver} -isystem ${_prefix}/include/c++/${_gccver}/${CARCH}-w64-mingw32 -isystem ${_prefix}/include -isystem ${_prefix}/opt/llvm22/include"
     else
       CFLAGS+=" -I${_prefix}/include"
       CXXFLAGS+=" -I${_prefix}/include/c++/${_gccver} -I${_prefix}/include -I${_prefix}/opt/llvm22/include"
