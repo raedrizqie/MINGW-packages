@@ -107,7 +107,7 @@ build() {
 
   if (( _clangprefix )); then
     if (( _zig_bootstrap )); then
-      #CFLAGS+=" -isystem ${_prefix}/include"
+      CFLAGS+=" -isystem ${_prefix}/include"
       CXXFLAGS+=" -isystem ${_prefix}/opt/llvm22/include/c++/v1 -isystem ${_prefix}/opt/llvm22/include -isystem ${_prefix}/include"
     else
       CFLAGS+=" -isystem ${_prefix}/include"
@@ -117,8 +117,8 @@ build() {
   else
     if (( _zig_bootstrap )); then
       _extra_config+=("-DZIG_SYSTEM_LIBCXX=stdc++")
-      #CFLAGS+=" -isystem ${_prefix}/include"
-      CXXFLAGS+=" -stdlib=libstdc++ -nostdinc++ -isystem ${_prefix}/include/c++/${_gccver} -isystem ${_prefix}/include -isystem ${_prefix}/opt/llvm22/include"
+      CFLAGS+=" -isystem ${_prefix}/include"
+      CXXFLAGS+=" -stdlib=libstdc++ -nostdinc++ -isystem ${_prefix}/include/c++/${_gccver} -isystem ${_prefix}/include/c++/${_gccver}/${CARCH}-w64-mingw32 -isystem ${_prefix}/include -isystem ${_prefix}/opt/llvm22/include"
     else
       CFLAGS+=" -I${_prefix}/include"
       CXXFLAGS+=" -I${_prefix}/include/c++/${_gccver} -I${_prefix}/include -I${_prefix}/opt/llvm22/include"
@@ -131,7 +131,7 @@ build() {
     if (( _clangprefix )); then
       _extra_config+=("-DZIG_STATIC=ON")
     else
-      _extra_config+=("-DZIG_SYSTEM_LIBCXX=stdc++")
+      _extra_config+=("-DZIG_STATIC=OFF")
     fi
  
     CC="${_zigdir}/zig.exe;cc"
