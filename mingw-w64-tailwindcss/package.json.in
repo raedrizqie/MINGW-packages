@@ -1,0 +1,27 @@
+{
+  "name": "@${_realname}/oxide-${_arch}",
+  "version": "${pkgver}",
+  "repository": {
+    "type": "git",
+    "url": "git+${_url}.git",
+    "directory": "crates/node/npm/${_arch}"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "${_cpu}"
+  ],
+  "main": "${_realname}-oxide.${_arch}.node",
+  "files": [
+    "${_realname}-oxide.${_arch}.node"
+  ],
+  "publishConfig": {
+    "provenance": true,
+    "access": "public"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">= 20"
+  }
+}

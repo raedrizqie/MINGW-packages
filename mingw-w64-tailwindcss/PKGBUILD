@@ -1,0 +1,92 @@
+# Contributor: Raed Rizqie <raed.rizqie@gmail.com>
+
+_realname=tailwindcss
+pkgbase=mingw-w64-${_realname}
+pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
+pkgver=4.3.5
+pkgrel=1
+pkgdesc='A utility-first CSS framework for rapidly building custom user interfaces (mingw-w64)'
+arch=('any')
+mingw_arch=('clang64')
+url='https://tailwindcss.com'
+msys2_repository_url='https://github.com/tailwindlabs/tailwindcss'
+license=('spdx:MIT')
+depends=("${MINGW_PACKAGE_PREFIX}-nodejs")
+makedepends=(
+  "${MINGW_PACKAGE_PREFIX}-rust"
+)
+source=("https://github.com/tailwindlabs/${_realname}/archive/refs/tags/v${pkgver}.tar.gz"
+        "package.json.in")
+sha256sums=('8bc2c1b297de1feb8910709f1a95369440d6689c26ad2cca8083e2acfbf69d36'
+            '4741c9a0ffe44a237c580112c872111728a13cc903e861cb8d9029b51493f467')
+
+prepare() {
+  npm install \
+    --cache "${srcdir}/npm-cache" \
+    --prefix "${srcdir}/npm-stage" \
+    --ignore-scripts \
+    --omit=optional \
+    @${_realname}/oxide@${pkgver}
+
+  cd ${_realname}-${pkgver}
+
+  export CARGO_HOME="${srcdir}/cargo-home"
+
+  cargo fetch --locked --target "${RUST_CHOST}"
+}
+
+build() {
+  local _cpu=x64
+  if [[ ${MSYSTEM} == CLANGARM64 ]]; then
+    _cpu=arm64
+  fi
+  local _arch="win32-${_cpu}-gnu"
+
+  export CARGO_HOME="${srcdir}/cargo-home"
+
+  cd ${_realname}-${pkgver}
+
+  msg2 "Building Rust binding..."
+  cargo build --release --manifest-path crates/node/Cargo.toml
+
+  mkdir -p packages/next-swc/native
+  cp -v target/release/tailwind_oxide.dll \
+    "packages/tailwindcss/tailwindcss-oxide.${_arch}.node"
+}
+
+package() {
+  local _cpu=x64
+  if [[ ${MSYSTEM} == CLANGARM64 ]]; then
+    _cpu=arm64
+  fi
+  local _arch="win32-${_cpu}-gnu"
+
+  npm install -g \
+    --cache "${srcdir}/npm-cache" \
+    --prefix "${pkgdir}${MINGW_PREFIX}" \
+    --ignore-scripts \
+    --omit=optional \
+    --offline \
+    --verbose \
+    @${_realname}/oxide@${pkgver}
+
+  cd ${_realname}-${pkgver}
+
+  local _node_modules="${pkgdir}${MINGW_PREFIX}/lib/node_modules"
+  local _mod_dir="${_node_modules}/${_realname}/node_modules/@tailwindcss/oxide-${_arch}"
+  local _node_bin="packages/${_realname}/${_realname}-oxide.${_arch}.node"
+
+  install -vDm755 "${_node_bin}" "${_node_modules}/${_realname}/dist/${_realname}-oxide.${_arch}.node"
+
+  # for NAPI-RS fallback resolution
+  install -vDm755 "${_node_bin}" "${_mod_dir}/oxide.${_arch}.node"
+
+  sed -e "s|\${_arch}|${_arch}|g" \
+      -e "s|\${_cpu}|${_cpu}|g" \
+      -e "s|\${_realname}|${_realname}|g" \
+      -e "s|\${_url}|${msys2_repository_url}|g" \
+      -e "s|\${pkgver}|${pkgver}|g" \
+      "${srcdir}/package.json.in" > "${_mod_dir}/package.json"
+
+  install -Dm644 LICENSE "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}/LICENSE"
+}
