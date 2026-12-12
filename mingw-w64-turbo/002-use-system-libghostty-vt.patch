@@ -1,0 +1,66 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 6ec4845..9d5f0e1 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -165,7 +165,7 @@ turborepo-trace-lockfile = { path = "crates/turborepo-trace-lockfile" }
+ turborepo-trace-store = { path = "crates/turborepo-trace-store" }
+ turborepo-trace-tasks = { path = "crates/turborepo-trace-tasks" }
+ turborepo-trace-testkit = { path = "crates/turborepo-trace-testkit" }
+-libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "3c7766d4e5d6ce93870ad666a14c0b5a0e957360" }
++libghostty-vt = { version = "0.2.1", default-features = false }
+ 
+ reqwest = { version = "0.12.28", default-features = false }
+ hyper-rustls = { version = "0.27.7", default-features = false }
+@@ -267,5 +267,5 @@ zstd-sys.path = "../zstd-sys-2.0.16+zstd.1.5.7"
+ # Keep the native Ghostty pin, bindings, and platform build patches together.
+ libghostty-vt-sys = { path = "crates/libghostty-vt-sys" }
+ 
+-[patch."https://github.com/uzaaft/libghostty-rs"]
+-libghostty-vt-sys = { path = "crates/libghostty-vt-sys" }
++#[patch."https://github.com/uzaaft/libghostty-rs"]
++#libghostty-vt-sys = { path = "crates/libghostty-vt-sys" }
+diff --git a/crates/libghostty-vt-sys/build.rs b/crates/libghostty-vt-sys/build.rs
+index ace098b..d270b81 100644
+--- a/crates/libghostty-vt-sys/build.rs
++++ b/crates/libghostty-vt-sys/build.rs
+@@ -47,6 +47,7 @@ impl LinkMode {
+             Self::Static => {
+                 if target.contains("windows") {
+                     file_name == "ghostty-vt-static.lib"
++                        || file_name == "libghostty-vt.a"
+                 } else {
+                     file_name == "libghostty-vt.a"
+                 }
+@@ -58,7 +59,7 @@ impl LinkMode {
+     fn pkg_config_name(self) -> &'static str {
+         match self {
+             Self::Dynamic => "libghostty-vt",
+-            Self::Static => "libghostty-vt-static",
++            Self::Static => "libghostty-vt",
+         }
+     }
+ }
+@@ -86,10 +87,10 @@ fn main() {
+     // An explicit source override should stay authoritative even when the
+     // pkg-config feature is enabled, so local Ghostty checkouts remain easy to
+     // test against.
+-    if env::var_os("GHOSTTY_SOURCE_DIR").is_some() {
+-        build_vendored(link_mode);
+-        return;
+-    }
++    //if env::var_os("GHOSTTY_SOURCE_DIR").is_some() {
++    //    build_vendored(link_mode);
++    //    return;
++    //}
+ 
+     // When the pkg-config feature is enabled, prefer an installed library over
+     // fetching Ghostty. libghostty is pre-1.0, so this crate intentionally does
+@@ -99,7 +100,7 @@ fn main() {
+         return;
+     }
+ 
+-    build_vendored(link_mode);
++    //build_vendored(link_mode);
+ }
+ 
+ /// Build libghostty-vt from source via zig. The zig build itself generates
