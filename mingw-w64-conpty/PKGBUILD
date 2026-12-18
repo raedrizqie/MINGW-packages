@@ -1,0 +1,94 @@
+# Contributor: Raed Rizqie <raed.rizqie@gmail.com>
+
+_realname=terminal
+pkgbase=mingw-w64-conpty
+pkgname="${MINGW_PACKAGE_PREFIX}-conpty"
+pkgver=1.25.3131.0
+pkgrel=1
+pkgdesc='The new Windows Terminal and Windows console host (mingw-w64)'
+arch=('any')
+mingw_arch=('ucrt64' 'clang64' 'clangarm64')
+url='https://aka.ms/terminal'
+msys2_repository_url='https://github.com/Microsoft/terminal'
+license=('spdx:MIT')
+makedepends=(
+  "${MINGW_PACKAGE_PREFIX}-clang"
+  "${MINGW_PACKAGE_PREFIX}-cmake"
+  "${MINGW_PACKAGE_PREFIX}-fmt"
+  "${MINGW_PACKAGE_PREFIX}-lld"
+)
+source=(
+  https://github.com/microsoft/${_realname}/archive/refs/tags/v${pkgver}.tar.gz
+  https://github.com/microsoft/GSL/archive/refs/tags/v5.0.1.tar.gz
+  https://github.com/microsoft/wil/archive/refs/tags/v1.0.260126.7.tar.gz
+  https://github.com/ekg/intervaltree/archive/refs/tags/v0.1.tar.gz
+  001-wil-headers-update.patch
+  002-conpty-mingw-fix.patch
+  CMakeLists.txt
+  conpty.pc.in
+)
+noextract=(
+  "v5.0.1.tar.gz"
+  "v1.0.260126.7.tar.gz"
+  "v0.1.tar.gz"
+)
+sha256sums=('45c9150f3317ef8f9840b70c7357fd6578762617178edf59521645b58842d228'
+            '733a87a7eea56db075ee060735ba7616a27c1c55955f264d5473bf9e83294ad0'
+            'de9e03b38ff0ff8d22048f00b111cb631d21c550328f12530ccba71c05c9e361'
+            '7ba41f164a98bdcd570f1416fde1634b23d3b0d885b11ccebeec76f58810c307'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            '473ca2a1b43a88890ae03e0acbcc3524a6e6c0171c75123d92615de5c589cfa0')
+
+_apply_patch_with_msg() {
+  for _patch in "$@"; do
+    msg2 "Applying ${_patch}"
+    patch -p1 -i "${srcdir}/${_patch}"
+  done
+}
+
+prepare() {
+  tar xf v5.0.1.tar.gz
+  mkdir -p ${_realname}-${pkgver}/dep/gsl
+  cp -v GSL-5.0.1/include/gsl/* ${_realname}-${pkgver}/dep/gsl/
+
+  tar xf v1.0.260126.7.tar.gz
+  mkdir -p ${_realname}-${pkgver}/dep/wil
+  cp -v wil-1.0.260126.7/include/wil/*.h ${_realname}-${pkgver}/dep/wil/
+
+  tar xf v0.1.tar.gz
+  cp -v intervaltree-0.1/IntervalTree.h ${_realname}-${pkgver}/src/inc/IntervalTree.h
+
+  cp -p CMakeLists.txt ${_realname}-${pkgver}/CMakeLists.txt
+
+  cd ${_realname}-${pkgver}
+
+  _apply_patch_with_msg \
+    001-wil-headers-update.patch \
+    002-conpty-mingw-fix.patch
+}
+
+build() {
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+  cmake \
+    -DCMAKE_INSTALL_PREFIX=${MINGW_PREFIX} \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_CXX_COMPILER=clang++ \
+    -S ${_realname}-${pkgver} \
+    -B build-${MSYSTEM}
+
+  cmake --build build-${MSYSTEM}
+}
+
+package() {
+  DESTDIR="${pkgdir}" cmake --install build-${MSYSTEM}
+
+  mkdir -p "${pkgdir}"${MINGW_PREFIX}/lib/pkgconfig
+  sed -e "s|\${MINGW_PREFIX}|${MINGW_PREFIX}|g" \
+      -e "s|\${pkgver}|${pkgver}|g" \
+      conpty.pc.in > "${pkgdir}"${MINGW_PREFIX}/lib/pkgconfig/conpty.pc
+
+  install -Dm644 ${_realname}-${pkgver}/LICENSE "${pkgdir}"${MINGW_PREFIX}/share/licenses/conpty/LICENSE
+}

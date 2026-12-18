@@ -1,0 +1,122 @@
+diff -ur a/src/host/conddkrefs.h b/src/host/conddkrefs.h
+--- a/src/host/conddkrefs.h	2026-11-07 08:32:27.000000000 +0800
++++ b/src/host/conddkrefs.h	2026-12-18 19:50:35.894090500 +0800
+@@ -61,6 +61,7 @@
+ // WARNING:  The order of the following values are assumed by the I/O system.
+ //           Any changes made here should be reflected there as well.
+ 
++#ifdef _MSC_VER
+ // clang-format off
+     typedef enum _FSINFOCLASS {
+         FileFsVolumeInformation = 1,
+@@ -79,16 +80,19 @@
+         FileFsMaximumInformation
+     } FS_INFORMATION_CLASS, *PFS_INFORMATION_CLASS;
+ // clang-format on
++#endif
+ 
+ #ifndef DEVICE_TYPE
+ #define DEVICE_TYPE DWORD
+ #endif
+ 
++#ifdef _MSC_VER
+ typedef struct _FILE_FS_DEVICE_INFORMATION
+ {
+     DEVICE_TYPE DeviceType;
+     ULONG Characteristics;
+ } FILE_FS_DEVICE_INFORMATION, *PFILE_FS_DEVICE_INFORMATION;
++#endif
+ 
+ #pragma region IOCTL codes
+ //
+@@ -139,6 +143,7 @@
+ 
+ #pragma region ntifs.h(public DDK)
+ 
++#ifdef _MSC_VER
+ __kernel_entry NTSYSCALLAPI
+     NTSTATUS
+         NTAPI
+@@ -148,6 +153,7 @@
+             _Out_writes_bytes_(Length) PVOID FsInformation,
+             _In_ ULONG Length,
+             _In_ FS_INFORMATION_CLASS FsInformationClass);
++#endif
+ 
+ #pragma endregion
+ 
+diff -ur a/src/inc/LibraryIncludes.h b/src/inc/LibraryIncludes.h
+--- a/src/inc/LibraryIncludes.h	2026-11-07 08:32:27.000000000 +0800
++++ b/src/inc/LibraryIncludes.h	2026-12-18 18:35:33.355246300 +0800
+@@ -16,7 +16,9 @@
+ // STL
+ 
+ // Block minwindef.h min/max macros to prevent <algorithm> conflict
++#ifndef NOMINMAX
+ #define NOMINMAX
++#endif
+ // Exclude rarely-used stuff from Windows headers
+ #ifndef WIN32_LEAN_AND_MEAN
+ #define WIN32_LEAN_AND_MEAN
+diff -ur a/src/inc/til/bit.h b/src/inc/til/bit.h
+--- a/src/inc/til/bit.h	2026-11-07 08:32:27.000000000 +0800
++++ b/src/inc/til/bit.h	2026-12-18 19:30:59.715105700 +0800
+@@ -3,6 +3,8 @@
+ 
+ #pragma once
+ 
++#include <bit>
++
+ namespace til
+ {
+     // When you cast a signed integer to an unsigned one, the compiler will use "sign extension"
+diff -ur a/src/inc/til/small_vector.h b/src/inc/til/small_vector.h
+--- a/src/inc/til/small_vector.h	2026-11-07 08:32:27.000000000 +0800
++++ b/src/inc/til/small_vector.h	2026-12-18 19:34:24.187656900 +0800
+@@ -198,7 +198,9 @@
+             return _ptr;
+         }
+ 
++#ifdef _MSC_VER
+         static constexpr bool _Unwrap_when_unverified = _ITERATOR_DEBUG_LEVEL == 0;
++#endif
+ 
+         constexpr void _Seek_to(const pointer it) noexcept
+         {
+diff -ur a/src/server/precomp.h b/src/server/precomp.h
+--- a/src/server/precomp.h	2026-11-07 08:32:27.000000000 +0800
++++ b/src/server/precomp.h	2026-12-19 03:41:08.754820100 +0800
+@@ -44,11 +44,15 @@
+ // private dependencies
+ #include "../host/conddkrefs.h"
+ 
+-#include <conmsgl1.h>
+-#include <conmsgl2.h>
+-#include <conmsgl3.h>
+-#include <condrv.h>
+-#include <ntcon.h>
++#include "conmsgl1.h"
++#include "conmsgl2.h"
++#include "conmsgl3.h"
++#include "condrv.h"
++#include "ntcon.h"
++
++#ifndef NTSTATUS_FROM_WIN32
++#define NTSTATUS_FROM_WIN32(x) ((NTSTATUS)(x) <= 0 ? ((NTSTATUS)(x)) : ((NTSTATUS) (((x) & 0x0000FFFF) | (0x7 << 16) | 0xC0000000)))
++#endif
+ 
+ // TODO: MSFT 9355094 Find a better way of doing this. http://osgvsowi/9355094
+ [[nodiscard]] inline NTSTATUS NTSTATUS_FROM_HRESULT(HRESULT hr)
+diff -ur a/src/winconpty/winconpty.h b/src/winconpty/winconpty.h
+--- a/src/winconpty/winconpty.h	2026-11-07 08:32:27.000000000 +0800
++++ b/src/winconpty/winconpty.h	2026-12-19 01:39:13.274327600 +0800
+@@ -1,7 +1,8 @@
+ // Copyright (c) Microsoft Corporation.
+ // Licensed under the MIT license.
+ 
+-#include "precomp.h"
++#include <windows.h>
++#include <sal.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
