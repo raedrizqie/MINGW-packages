@@ -7,7 +7,7 @@ pkgver=4.3.5
 pkgrel=1
 pkgdesc='A utility-first CSS framework for rapidly building custom user interfaces (mingw-w64)'
 arch=('any')
-mingw_arch=('clang64')
+mingw_arch=('ucrt64' 'clang64' 'clangarm64')
 url='https://tailwindcss.com'
 msys2_repository_url='https://github.com/tailwindlabs/tailwindcss'
 license=('spdx:MIT')
@@ -74,12 +74,12 @@ package() {
   local _node_modules="${pkgdir}${MINGW_PREFIX}/lib/node_modules"
   local _node_bin="packages/${_realname}/${_realname}-oxide.${_arch}.node"
 
-# Support both hoisted (top-level) and nested node_modules layouts
-local _oxide_parent="${_node_modules}"
-if [[ -d "${_node_modules}/${_realname}/node_modules/@tailwindcss/oxide" ]]; then
-  _oxide_parent="${_node_modules}/${_realname}/node_modules"
-fi
-local _mod_dir="${_oxide_parent}/@tailwindcss/oxide-${_arch}"
+  # Support both hoisted (top-level) and nested node_modules layouts
+  local _oxide_parent="${_node_modules}"
+  if [[ -d "${_node_modules}/${_realname}/node_modules/@tailwindcss/oxide" ]]; then
+    _oxide_parent="${_node_modules}/${_realname}/node_modules"
+  fi
+  local _mod_dir="${_oxide_parent}/@tailwindcss/oxide-${_arch}"
 
   install -vDm755 "${_node_bin}" "${_node_modules}/${_realname}/dist/${_realname}-oxide.${_arch}.node"
 
