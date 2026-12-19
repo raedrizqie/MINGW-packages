@@ -5,8 +5,8 @@ pkgbase=mingw-w64-${_realname}
 pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}"
          "${MINGW_PACKAGE_PREFIX}-${_realname}-debug")
 pkgver=5.15.19
-pkgrel=2
-pkgdesc='Qt5 support for web applications using the Chromium browser project'
+pkgrel=3
+pkgdesc='Qt5 support for web applications using the Chromium browser project (mingw-w64)'
 arch=('any')
 mingw_arch=('ucrt64' 'clang64' 'clangarm64')
 msys2_references=(
@@ -16,7 +16,6 @@ url='https://www.qt.io'
 license=('spdx:BSD-3-Clause AND GFDL-1.3-no-invariants-only AND GPL-2.0-only AND GPL-3.0-only AND LGPL-3.0-only' 'custom')
 depends=("${MINGW_PACKAGE_PREFIX}-freetype"
          "${MINGW_PACKAGE_PREFIX}-harfbuzz"
-         "${MINGW_PACKAGE_PREFIX}-icu"
          "${MINGW_PACKAGE_PREFIX}-lcms2"
          "${MINGW_PACKAGE_PREFIX}-libjpeg-turbo"
          "${MINGW_PACKAGE_PREFIX}-libpng"
@@ -224,7 +223,7 @@ build() {
     -- \
     -no-build-qtpdf \
     -no-ffmpeg \
-    -webengine-icu
+    -no-webengine-icu
 
   make -j4
 }
@@ -235,7 +234,6 @@ package_qt5-webengine() {
             "${MINGW_PACKAGE_PREFIX}-qt5-location"
             "${MINGW_PACKAGE_PREFIX}-qt5-webchannel")
   groups=("${MINGW_PACKAGE_PREFIX}-qt5")
-  pkgdesc+=' (mingw-w64)'
 
   cd build-${MSYSTEM}
 
@@ -283,7 +281,7 @@ package_qt5-webengine-debug() {
             "${MINGW_PACKAGE_PREFIX}-qt5-webchannel-debug"
             "${MINGW_PACKAGE_PREFIX}-${_realname}")
   groups=("${MINGW_PACKAGE_PREFIX}-qt5-debug")
-  pkgdesc+=' (debug) (mingw-w64)'
+  pkgdesc+=' (debug)'
   options=('!strip')
 
   cp -rf "${srcdir}/${MSYSTEM}-debug${MINGW_PREFIX}" "${pkgdir}/"
