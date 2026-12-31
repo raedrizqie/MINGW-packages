@@ -1,3 +1,251 @@
+diff --git a/src/hotspot/os/windows/os_windows.cpp b/src/hotspot/os/windows/os_windows.cpp
+index 7567dff..646bbea 100644
+--- a/src/hotspot/os/windows/os_windows.cpp
++++ b/src/hotspot/os/windows/os_windows.cpp
+@@ -570,7 +570,7 @@ static unsigned thread_native_entry(void* t) {
+ 
+   log_info(os, thread)("Thread is alive (tid: %zu, stacksize: %zuk).", os::current_thread_id(), thread->stack_size() / K);
+ 
+-#ifdef USE_VECTORED_EXCEPTION_HANDLING
++#if defined(USE_VECTORED_EXCEPTION_HANDLING) || defined(__GNUC__)
+   // Any exception is caught by the Vectored Exception Handler, so VM can
+   // generate error dump when an exception occurred in non-Java thread
+   // (e.g. VM thread).
+@@ -1162,9 +1162,11 @@ void os::set_native_thread_name(const char *name) {
+   info.dwThreadID = -1;
+   info.dwFlags = 0;
+ 
++#if !defined(__GNUC__) || defined(__clang__)
+   __try {
+     RaiseException (MS_VC_EXCEPTION, 0, sizeof(info)/sizeof(DWORD), (const ULONG_PTR*)&info );
+   } __except(EXCEPTION_EXECUTE_HANDLER) {}
++#endif
+ }
+ 
+ void os::win32::initialize_performance_counter() {
+diff --git a/src/hotspot/os/windows/safefetch_windows.cpp b/src/hotspot/os/windows/safefetch_windows.cpp
+new file mode 100644
+index 0000000..0b533fc
+--- /dev/null
++++ b/src/hotspot/os/windows/safefetch_windows.cpp
+@@ -0,0 +1,109 @@
++//
++// Copyright (c) 2027, Oracle and/or its affiliates. All rights reserved.
++// DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
++//
++// This code is free software; you can redistribute it and/or modify it
++// under the terms of the GNU General Public License version 2 only, as
++// published by the Free Software Foundation.
++//
++// This code is distributed in the hope that it will be useful, but WITHOUT
++// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++// FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
++// version 2 for more details (a copy is included in the LICENSE file that
++// accompanied this code).
++//
++
++#if defined(__MINGW32__) && !defined(__clang__)
++
++#include <windows.h>
++#include <stdint.h>
++
++extern "C" {
++  extern char SafeFetch32_fault_ip[];
++  extern char SafeFetch32_recover_ip[];
++  extern char SafeFetchN_fault_ip[];
++  extern char SafeFetchN_recover_ip[];
++}
++
++static LONG CALLBACK SafeFetchVehHandler(PEXCEPTION_POINTERS ExceptionInfo) {
++  if (ExceptionInfo->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
++    PCONTEXT ctx = ExceptionInfo->ContextRecord;
++#if defined(__x86_64__)
++    if (ctx->Rip == (DWORD64)SafeFetch32_fault_ip) {
++      ctx->Rip = (DWORD64)SafeFetch32_recover_ip;
++      return EXCEPTION_CONTINUE_EXECUTION;
++    }
++    if (ctx->Rip == (DWORD64)SafeFetchN_fault_ip) {
++      ctx->Rip = (DWORD64)SafeFetchN_recover_ip;
++      return EXCEPTION_CONTINUE_EXECUTION;
++    }
++#elif defined(__aarch64__)
++    if (ctx->Pc == (DWORD64)SafeFetch32_fault_ip) {
++      ctx->Pc = (DWORD64)SafeFetch32_recover_ip;
++      return EXCEPTION_CONTINUE_EXECUTION;
++    }
++    if (ctx->Pc == (DWORD64)SafeFetchN_fault_ip) {
++      ctx->Pc = (DWORD64)SafeFetchN_recover_ip;
++      return EXCEPTION_CONTINUE_EXECUTION;
++    }
++#endif
++  }
++  return EXCEPTION_CONTINUE_SEARCH;
++}
++
++// Register the SafeFetch VEH at static initialization time before HotSpot runs SafeFetch
++static struct SafeFetchVehRegistrar {
++  SafeFetchVehRegistrar() {
++    AddVectoredExceptionHandler(1, SafeFetchVehHandler);
++  }
++} s_safefetch_veh_registrar;
++
++int SafeFetch32_impl(int* adr, int errValue) {
++  int result = errValue;
++#if defined(__x86_64__)
++  asm volatile (
++    "SafeFetch32_fault_ip:\n\t"
++    "movl (%[adr]), %[res]\n\t"
++    "SafeFetch32_recover_ip:\n\t"
++    : [res] "+r" (result)
++    : [adr] "r" (adr)
++    : "memory"
++  );
++#elif defined(__aarch64__)
++  asm volatile (
++    "SafeFetch32_fault_ip:\n\t"
++    "ldr %w[res], [%[adr]]\n\t"
++    "SafeFetch32_recover_ip:\n\t"
++    : [res] "+r" (result)
++    : [adr] "r" (adr)
++    : "memory"
++  );
++#endif
++  return result;
++}
++
++intptr_t SafeFetchN_impl(intptr_t* adr, intptr_t errValue) {
++  intptr_t result = errValue;
++#if defined(__x86_64__)
++  asm volatile (
++    "SafeFetchN_fault_ip:\n\t"
++    "movq (%[adr]), %[res]\n\t"
++    "SafeFetchN_recover_ip:\n\t"
++    : [res] "+r" (result)
++    : [adr] "r" (adr)
++    : "memory"
++  );
++#elif defined(__aarch64__)
++  asm volatile (
++    "SafeFetchN_fault_ip:\n\t"
++    "ldr %[res], [%[adr]]\n\t"
++    "SafeFetchN_recover_ip:\n\t"
++    : [res] "+r" (result)
++    : [adr] "r" (adr)
++    : "memory"
++  );
++#endif
++  return result;
++}
++
++#endif
+diff --git a/src/hotspot/os/windows/safefetch_windows.hpp b/src/hotspot/os/windows/safefetch_windows.hpp
+index 93e36d6..733bed0 100644
+--- a/src/hotspot/os/windows/safefetch_windows.hpp
++++ b/src/hotspot/os/windows/safefetch_windows.hpp
+@@ -31,6 +31,13 @@
+ 
+ // On windows, we use structured exception handling to implement SafeFetch
+ 
++#if defined(__MINGW32__) && !defined(__clang__)
++
++int SafeFetch32_impl(int* adr, int errValue);
++intptr_t SafeFetchN_impl(intptr_t* adr, intptr_t errValue);
++
++#else
++
+ template <class T>
+ ATTRIBUTE_NO_ASAN inline T SafeFetchXX(const T* adr, T errValue) {
+   T v = 0;
+@@ -52,3 +59,5 @@ inline intptr_t SafeFetchN_impl(const intptr_t* adr, intptr_t errValue) {
+ }
+ 
+ #endif
++
++#endif
+diff --git a/src/hotspot/os/windows/threadCrashProtection_windows.cpp b/src/hotspot/os/windows/threadCrashProtection_windows.cpp
+index 07248c0..f70d592 100644
+--- a/src/hotspot/os/windows/threadCrashProtection_windows.cpp
++++ b/src/hotspot/os/windows/threadCrashProtection_windows.cpp
+@@ -41,6 +41,7 @@ ThreadCrashProtection::ThreadCrashProtection() {
+ //
+ bool ThreadCrashProtection::call(CrashProtectionCallback& cb) {
+   bool success = true;
++#if !defined(__GNUC__) || defined(__clang__)
+   __try {
+     _crash_protection = this;
+     cb.call();
+@@ -48,6 +49,7 @@ bool ThreadCrashProtection::call(CrashProtectionCallback& cb) {
+     // only for protection, nothing to do
+     success = false;
+   }
++#endif
+   _crash_protection = nullptr;
+   _protected_thread = nullptr;
+   return success;
+diff --git a/src/hotspot/os_cpu/windows_x86/os_windows_x86.cpp b/src/hotspot/os_cpu/windows_x86/os_windows_x86.cpp
+index e3291d3..8dff571 100644
+--- a/src/hotspot/os_cpu/windows_x86/os_windows_x86.cpp
++++ b/src/hotspot/os_cpu/windows_x86/os_windows_x86.cpp
+@@ -67,11 +67,15 @@ extern LONG WINAPI topLevelExceptionFilter(_EXCEPTION_POINTERS* );
+ 
+ // Install a win32 structured exception handler around thread.
+ void os::os_exception_wrapper(java_call_t f, JavaValue* value, const methodHandle& method, JavaCallArguments* args, JavaThread* thread) {
++#if !defined(__GNUC__) || defined(__clang__)
+   __try {
++#endif
+     f(value, method, args, thread);
++#if !defined(__GNUC__) || defined(__clang__)
+   } __except(topLevelExceptionFilter((_EXCEPTION_POINTERS*)_exception_info())) {
+       // Nothing to do.
+   }
++#endif
+ }
+ 
+ // This is the language specific handler for exceptions
+@@ -255,7 +259,11 @@ intptr_t* os::fetch_bcp_from_context(const void* ucVoid) {
+ // slot in the stack.
+ __declspec(noinline)
+ address os::current_stack_pointer() {
++#if defined(__GNUC__) && !defined(__clang__)
++  return ((address)__builtin_frame_address(0)) + sizeof(void*);
++#else
+   return ((address)_AddressOfReturnAddress()) + sizeof(void*);
++#endif
+ }
+ 
+ bool os::win32::get_frame_at_stack_banging_point(JavaThread* thread,
+diff --git a/src/hotspot/share/prims/jni.cpp b/src/hotspot/share/prims/jni.cpp
+index 483b1e4..e5aa469 100644
+--- a/src/hotspot/share/prims/jni.cpp
++++ b/src/hotspot/share/prims/jni.cpp
+@@ -3707,11 +3707,11 @@ static jint JNI_CreateJavaVM_inner(JavaVM **vm, void **penv, void *args) {
+ _JNI_IMPORT_OR_EXPORT_ jint JNICALL JNI_CreateJavaVM(JavaVM **vm, void **penv, void *args) {
+   jint result = JNI_ERR;
+   // On Windows, let CreateJavaVM run with SEH protection
+-#if defined(_WIN32) && !defined(USE_VECTORED_EXCEPTION_HANDLING)
++#if defined(_WIN32) && !defined(USE_VECTORED_EXCEPTION_HANDLING) && (!defined(__GNUC__) || defined(__clang__))
+   __try {
+ #endif
+     result = JNI_CreateJavaVM_inner(vm, penv, args);
+-#if defined(_WIN32) && !defined(USE_VECTORED_EXCEPTION_HANDLING)
++#if defined(_WIN32) && !defined(USE_VECTORED_EXCEPTION_HANDLING) && (!defined(__GNUC__) || defined(__clang__))
+   } __except(topLevelExceptionFilter((_EXCEPTION_POINTERS*)_exception_info())) {
+     // Nothing to do.
+   }
+@@ -3780,11 +3780,11 @@ static jint JNICALL jni_DestroyJavaVM_inner(JavaVM *vm) {
+ jint JNICALL jni_DestroyJavaVM(JavaVM *vm) {
+   jint result = JNI_ERR;
+   // On Windows, we need SEH protection
+-#if defined(_WIN32) && !defined(USE_VECTORED_EXCEPTION_HANDLING)
++#if defined(_WIN32) && !defined(USE_VECTORED_EXCEPTION_HANDLING) && (!defined(__GNUC__) || defined(__clang__))
+   __try {
+ #endif
+     result = jni_DestroyJavaVM_inner(vm);
+-#if defined(_WIN32) && !defined(USE_VECTORED_EXCEPTION_HANDLING)
++#if defined(_WIN32) && !defined(USE_VECTORED_EXCEPTION_HANDLING) && (!defined(__GNUC__) || defined(__clang__))
+   } __except(topLevelExceptionFilter((_EXCEPTION_POINTERS*)_exception_info())) {
+     // Nothing to do.
+   }
 diff --git a/src/hotspot/share/utilities/globalDefinitions_gcc.hpp b/src/hotspot/share/utilities/globalDefinitions_gcc.hpp
 index d4ff548..d65ec6a 100644
 --- a/src/hotspot/share/utilities/globalDefinitions_gcc.hpp
@@ -61,20 +309,32 @@ index 6d21773..0ccc594 100644
    #define JNIEXPORT __declspec(dllexport)
  #endif
 diff --git a/src/jdk.crypto.mscapi/windows/native/libsunmscapi/security.cpp b/src/jdk.crypto.mscapi/windows/native/libsunmscapi/security.cpp
-index 5c84b92..69c7908 100644
+index 5c84b929ef1..bc667668a08 100644
 --- a/src/jdk.crypto.mscapi/windows/native/libsunmscapi/security.cpp
 +++ b/src/jdk.crypto.mscapi/windows/native/libsunmscapi/security.cpp
-@@ -47,6 +47,13 @@
- #include "sun_security_mscapi_CSignature.h"
- #include "sun_security_mscapi_CSignature_RSA.h"
+@@ -62,6 +62,25 @@
+ #define KEYSTORE_LOCATION_CURRENTUSER  0
+ #define KEYSTORE_LOCATION_LOCALMACHINE 1
  
-+#if defined(__MINGW32__) && defined(__clang__)
++#if defined(__GNUC__) && !defined(__clang__)
 +#undef __try
-+#undef __except
 +#undef __finally
 +#undef __leave
++
++#define _SEH_CONCAT2(a, b) a##b
++#define _SEH_CONCAT(a, b) _SEH_CONCAT2(a, b)
++
++#define __try \
++  if (true)
++
++#define __leave \
++  goto _seh_finally_label
++
++#define __finally \
++  _seh_finally_label:; \
++  if (true)
 +#endif
 +
- #define OID_EKU_ANY         "2.5.29.37.0"
- 
- #define CERTIFICATE_PARSING_EXCEPTION \
+ #define SS_CHECK(Status) \
+         if (Status != ERROR_SUCCESS) { \
+             ThrowException(env, SIGNATURE_EXCEPTION, Status); \

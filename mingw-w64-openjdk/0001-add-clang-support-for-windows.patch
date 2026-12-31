@@ -36,7 +36,7 @@ index 316bfc5037d..03d18b503d3 100644
    fi
  
 diff --git a/make/autoconf/flags-cflags.m4 b/make/autoconf/flags-cflags.m4
-index 423654c..4438c98 100644
+index 423654c..b70904c 100644
 --- a/make/autoconf/flags-cflags.m4
 +++ b/make/autoconf/flags-cflags.m4
 @@ -195,7 +195,11 @@ AC_DEFUN([DEBUG_PREFIX_MAP_GCC_INCLUDE_PATHS],
@@ -52,7 +52,7 @@ index 423654c..4438c98 100644
  
    UTIL_ARG_ENABLE(NAME: warnings-as-errors, DEFAULT: $WARNINGS_AS_ERRORS_DEFAULT,
        RESULT: WARNINGS_AS_ERRORS,
-@@ -474,7 +478,12 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
+@@ -474,7 +478,15 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
    elif test "x$OPENJDK_TARGET_OS" = xbsd; then
      CFLAGS_OS_DEF_JDK="-D_ALLBSD_SOURCE"
    elif test "x$OPENJDK_TARGET_OS" = xwindows; then
@@ -61,12 +61,15 @@ index 423654c..4438c98 100644
 +    # https://docs.microsoft.com/en-us/cpp/porting/modifying-winver-and-win32-winnt?view=msvc-170
 +    OS_CFLAGS="-DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=0x0602 -D_WINDOWS -DWIN32 -D_WIN32 \
 +        -D_CRT_DECLARE_NONSTDC_NAMES -D_CRT_NONSTDC_NO_WARNINGS -D_CRT_SECURE_NO_WARNINGS"
++    if test "x$TOOLCHAIN_TYPE" != xmicrosoft; then
++      OS_CFLAGS="$OS_CFLAGS -D__USE_MINGW_ANSI_STDIO=1"
++    fi
 +    CFLAGS_OS_DEF_JDK="-DIAL"
 +    CFLAGS_OS_DEF_JVM="-DNOMINMAX -D_JNI_IMPLEMENTATION_"
    fi
  
    CFLAGS_OS_DEF_JDK="$CFLAGS_OS_DEF_JDK -D$OPENJDK_TARGET_OS_UPPERCASE"
-@@ -521,13 +530,6 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
+@@ -521,13 +533,6 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
      ALWAYS_DEFINES_JVM="-D_GNU_SOURCE -D_REENTRANT"
    elif test "x$TOOLCHAIN_TYPE" = xclang; then
      ALWAYS_DEFINES_JVM="-D_GNU_SOURCE"
@@ -80,7 +83,7 @@ index 423654c..4438c98 100644
    fi
  
    ##############################################################################
-@@ -585,6 +587,13 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
+@@ -585,6 +590,13 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
        TOOLCHAIN_CFLAGS_JDK="-ffunction-sections -fsigned-char"
      fi
  
@@ -95,10 +98,24 @@ index 423654c..4438c98 100644
  
    elif test "x$TOOLCHAIN_TYPE" = xmicrosoft; then
 diff --git a/make/autoconf/flags-ldflags.m4 b/make/autoconf/flags-ldflags.m4
-index ff10828..f04d47f 100644
+index ff10828..f0e825b 100644
 --- a/make/autoconf/flags-ldflags.m4
 +++ b/make/autoconf/flags-ldflags.m4
-@@ -89,6 +89,10 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_HELPER],
+@@ -51,7 +51,12 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_HELPER],
+     # add -z,now ("full relro" - more of the Global Offset Table GOT is marked read only)
+     # add --no-as-needed to disable default --as-needed link flag on some GCC toolchains
+     # add --icf=all (Identical Code Folding — merges identical functions)
+-    BASIC_LDFLAGS="-Wl,-z,defs -Wl,-z,relro -Wl,-z,now -Wl,--no-as-needed -Wl,--exclude-libs,ALL"
++    if test "x$OPENJDK_TARGET_OS" = xwindows; then
++      BASIC_LDFLAGS="-fuse-ld=lld"
++      BASIC_LDFLAGS_JVM_ONLY="-mwindows"
++    else
++      BASIC_LDFLAGS="-Wl,-z,defs -Wl,-z,relro -Wl,-z,now -Wl,--no-as-needed -Wl,--exclude-libs,ALL"
++    fi
+ 
+     BASIC_LDFLAGS_JVM_ONLY=""
+     # Linux : remove unused code+data in link step
+@@ -89,6 +94,10 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_HELPER],
          -Wl,-bernotok -Wl,-bcdtors:mbr::s -Wl,-bdatapsize:64k -Wl,-btextpsize:64k -Wl,-bstackpsize:64k"
        BASIC_LDFLAGS_JVM_ONLY="$BASIC_LDFLAGS_JVM_ONLY -Wl,-lC_r -Wl,-bbigtoc"
      fi
@@ -109,6 +126,24 @@ index ff10828..f04d47f 100644
  
    elif test "x$TOOLCHAIN_TYPE" = xmicrosoft; then
      BASIC_LDFLAGS="-opt:ref"
+@@ -141,7 +141,7 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_HELPER],
+   fi
+ 
+   # Setup LDFLAGS for linking executables
+-  if test "x$TOOLCHAIN_TYPE" = xgcc; then
++  if test "x$TOOLCHAIN_TYPE" = xgcc && test "x$OPENJDK_TARGET_OS" != xwindows; then
+     # Enabling pie on 32 bit builds prevents the JVM from allocating a continuous
+     # java heap.
+     if test "x$OPENJDK_TARGET_CPU_BITS" != "x32"; then
+@@ -187,7 +196,7 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_CPU_DEP],
+         test "x${OPENJDK_$1_CPU}" = xmips64 ||
+         test "x${OPENJDK_$1_CPU}" = xmips64el; then
+       $1_CPU_LDFLAGS="${$1_CPU_LDFLAGS} -Wl,--hash-style=sysv"
+-    else
++    elif test "x$OPENJDK_TARGET_OS" != xwindows; then
+       $1_CPU_LDFLAGS="${$1_CPU_LDFLAGS} -Wl,--hash-style=gnu"
+     fi
+ 
 diff --git a/make/autoconf/lib-std.m4 b/make/autoconf/lib-std.m4
 index e470cdb..247bf97 100644
 --- a/make/autoconf/lib-std.m4
@@ -178,7 +213,7 @@ index 8a08e86..98c6283 100644
  VALID_TOOLCHAINS_macosx="clang"
  VALID_TOOLCHAINS_aix="clang"
 -VALID_TOOLCHAINS_windows="microsoft"
-+VALID_TOOLCHAINS_windows="microsoft clang"
++VALID_TOOLCHAINS_windows="microsoft clang gcc"
  
  # Toolchain descriptions
  TOOLCHAIN_DESCRIPTION_clang="clang/LLVM"
@@ -213,6 +248,18 @@ index 8a08e86..98c6283 100644
      fi
    fi
  
+diff --git a/make/common/JavaCompilation.gmk b/make/common/JavaCompilation.gmk
+index 33f5d10..2ecfd03 100644
+--- a/make/common/JavaCompilation.gmk
++++ b/make/common/JavaCompilation.gmk
+@@ -457,6 +457,7 @@ define SetupJavaCompilationBody
+ 		$$(call MakeTargetDir)
+ 		if [ -d "$$($1_HEADERS).$1.tmp" ]; then \
+ 		  for f in `$(CD) $$($1_HEADERS).$1.tmp && $(FIND) . -type f`; do \
++		    $(SED) -i -e 's/\([0-9]\)i64\b/\1LL/g' $$($1_HEADERS).$1.tmp/$$$$f; \
+ 		    if [ ! -f "$$($1_HEADERS)/$$$$f" ] \
+ 		        || [ "`$(DIFF) $$($1_HEADERS)/$$$$f $$($1_HEADERS).$1.tmp/$$$$f`" != "" ]; then \
+ 		      $(MKDIR) -p `$(DIRNAME) $$($1_HEADERS)/$$$$f`; \
 diff --git a/make/common/JdkNativeCompilation.gmk b/make/common/JdkNativeCompilation.gmk
 index 29001e09bd0..c7043bf3048 100644
 --- a/make/common/JdkNativeCompilation.gmk
@@ -385,7 +432,7 @@ index 7f21fd8cbf3..7861ee66bab 100644
 -              "-map:$$($1_SYMBOLS_DIR)/$$($1_BASENAME).map"
 -          ifeq ($(SHIP_DEBUG_SYMBOLS), public)
 -            $1_EXTRA_LDFLAGS += "-pdbstripped:$$($1_SYMBOLS_DIR)/$$($1_BASENAME).stripped.pdb"
-+          ifeq ($(call isCompiler, clang), true)
++          ifeq ($(call isCompiler, clang gcc), true)
 +            $1_EXTRA_LDFLAGS += -g "-Wl$(COMMA)--pdb=$$($1_SYMBOLS_DIR)/$$($1_BASENAME).pdb" \
 +                "-Wl$(COMMA)--Xlink=-map:$$($1_SYMBOLS_DIR)/$$($1_BASENAME).map"
 +          else
@@ -412,18 +459,29 @@ index 6353b49..442e78e 100644
  
  ################################################################################
 diff --git a/make/common/native/Link.gmk b/make/common/native/Link.gmk
-index 855e50bddfb..8258f5db464 100644
+index 2307b31..f04c41e 100644
 --- a/make/common/native/Link.gmk
 +++ b/make/common/native/Link.gmk
-@@ -57,7 +57,7 @@ else ifeq ($(call isCompiler, clang), true)
-   ifeq ($(call isTargetOs, macosx), true)
+@@ -50,7 +50,9 @@ GetEntitlementsFile = \
+       $(if $(wildcard $f), $f, $(DEFAULT_ENTITLEMENTS_FILE)) \
+     )
+ 
+-ifeq ($(call isCompiler, gcc), true)
++ifeq ($(call isTargetOs, windows), true)
++  SetSharedLibraryName =
++else ifeq ($(call isCompiler, gcc), true)
+   SetSharedLibraryName = \
+       -Wl,-soname=$1
+ else ifeq ($(call isCompiler, clang), true)
+@@ -64,8 +66,6 @@ else ifeq ($(call isCompiler, clang), true)
      SetSharedLibraryName = \
-         -Wl,-install_name,@rpath/$1
--  else ifeq ($(call isTargetOs, aix), true)
-+  else ifeq ($(call isTargetOs, aix windows), true)
-     SetSharedLibraryName =
-   else
-     # Default works for linux, might work on other platforms as well.
+         -Wl,-soname=$1
+   endif
+-else ifeq ($(call isCompiler, microsoft), true)
+-  SetSharedLibraryName =
+ else
+   $(error Unknown toolchain)
+ endif
 @@ -167,7 +167,7 @@ define CreateDynamicLibraryOrExecutable
    $1_VARDEPS_FILE := $$(call DependOnVariable, $1_VARDEPS, \
        $$($1_OBJECT_DIR)/$$($1_NOSUFFIX).vardeps)

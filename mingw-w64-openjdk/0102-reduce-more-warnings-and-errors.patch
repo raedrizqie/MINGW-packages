@@ -1,8 +1,35 @@
 diff --git a/make/autoconf/flags-cflags.m4 b/make/autoconf/flags-cflags.m4
-index a936025..26f78ff 100644
+index a936025..8491ae6 100644
 --- a/make/autoconf/flags-cflags.m4
 +++ b/make/autoconf/flags-cflags.m4
-@@ -252,18 +252,17 @@ AC_DEFUN([FLAGS_SETUP_WARNINGS],
+@@ -226,20 +226,17 @@ AC_DEFUN([FLAGS_SETUP_WARNINGS],
+       BUILD_CC_DISABLE_WARNING_PREFIX="-Wno-"
+       CFLAGS_WARNINGS_ARE_ERRORS="-Werror"
+ 
+-      WARNINGS_ENABLE_ALL_NORMAL="-Wall -Wextra"
++      WARNINGS_ENABLE_ALL_NORMAL="-Wall"
+ 
+       # Additional warnings that are not activated by -Wall and -Wextra
+-      WARNINGS_ENABLE_ADDITIONAL="-Wformat=2 \
+-          -Winvalid-pch -Wpointer-arith -Wreturn-type \
+-          -Wsign-compare -Wtrampolines -Wtype-limits -Wundef -Wuninitialized \
+-          -Wunused-const-variable=1 -Wunused-function -Wunused-result \
+-          -Wunused-value"
+-      WARNINGS_ENABLE_ADDITIONAL_CXX="-Woverloaded-virtual -Wreorder"
+-      WARNINGS_ENABLE_ADDITIONAL_JVM="-Wzero-as-null-pointer-constant"
++      WARNINGS_ENABLE_ADDITIONAL=""
++      WARNINGS_ENABLE_ADDITIONAL_CXX=""
++      WARNINGS_ENABLE_ADDITIONAL_JVM=""
+ 
+       # These warnings will never be turned on, since they generate too many
+       # false positives.
+-      DISABLED_WARNINGS="unused-parameter"
++      DISABLED_WARNINGS="format parentheses unknown-pragmas unused unused-parameter"
++      DISABLED_WARNINGS_CXX="attributes conversion-null sign-compare switch"
+       # gcc10/11 on ppc generate lots of abi warnings about layout of aggregates containing vectors
+       if test "x$OPENJDK_TARGET_CPU_ARCH" = "xppc"; then
+         DISABLED_WARNINGS="$DISABLED_WARNINGS psabi"
+@@ -252,18 +249,17 @@ AC_DEFUN([FLAGS_SETUP_WARNINGS],
        BUILD_CC_DISABLE_WARNING_PREFIX="-Wno-"
        CFLAGS_WARNINGS_ARE_ERRORS="-Werror"
  
@@ -143,7 +170,7 @@ index e154fa7..720724a 100644
  
  #define D_VERSION(H1, H2, L1, L2) \
 -  (((LONGLONG)((H1 << 16) | H2) << 32) | ((L1 << 16) | (L2)))
-+  ((((ULONGLONG)((H1 << 16) | H2) << 32)) | ((L1 << 16) | (L2)))
++  ((LONGLONG)((((ULONGLONG)((H1 << 16) | H2)) << 32) | ((ULONGLONG)((L1 << 16) | (L2)))))
  
  // this driver version is used to pass the driver version check
  // as it is always greater than any driver version
@@ -197,3 +224,40 @@ index dd84ab3..205484f 100644
      }
      delete[] (*set)->elements;
      delete *set;
+diff --git a/src/jdk.jpackage/share/native/common/Log.h b/src/jdk.jpackage/share/native/common/Log.h
+index 020e15f..30b9ff9 100644
+--- a/src/jdk.jpackage/share/native/common/Log.h
++++ b/src/jdk.jpackage/share/native/common/Log.h
+@@ -45,6 +45,12 @@
+  * (usually value of the TMP env. var)
+  */
+ 
++#ifdef _MSC_VER
++#define _T_FUNCTION _T(__FUNCTION__)
++#else
++#define _T_FUNCTION tstrings::any(__FUNCTION__).tstr().c_str()
++#endif
++
+ class Logger;
+ class StreamLogAppender;
+ 
+@@ -206,7 +212,7 @@ private:
+ #define LOGGER_LOG(logger, logLevel, message) \
+     do { \
+         if (logger.isLoggable(logLevel)) { \
+-            logger.log(logLevel, _T(__FILE__), __LINE__, _T(__FUNCTION__), message); \
++            logger.log(logLevel, _T(__FILE__), __LINE__, _T_FUNCTION, message); \
+         } \
+     } while(false)
+ 
+@@ -218,8 +224,8 @@ private:
+ #define LOGGER_ERROR(logger, message)   LOGGER_LOG(logger, Logger::LOG_ERROR, message)
+ // scope tracing macros
+ #define LOGGER_TRACE_SCOPE(logger, scopeName) \
+-    Logger::ScopeTracer tracer__COUNTER__(logger, Logger::LOG_TRACE, _T(__FILE__), __LINE__, _T(__FUNCTION__), scopeName)
+-#define LOGGER_TRACE_FUNCTION(logger)   LOGGER_TRACE_SCOPE(logger, _T(__FUNCTION__))
++    Logger::ScopeTracer tracer__COUNTER__(logger, Logger::LOG_TRACE, _T(__FILE__), __LINE__, _T_FUNCTION, scopeName)
++#define LOGGER_TRACE_FUNCTION(logger)   LOGGER_TRACE_SCOPE(logger, _T_FUNCTION)
+ 
+ 
+ // default logger macros

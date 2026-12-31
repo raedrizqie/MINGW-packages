@@ -1,6 +1,6 @@
 # Contributor: Raed Rizqie <raed.rizqie@gmail.com>
 
-_bootstrap=1
+_bootstrap=0
 
 if [[ ${CARCH} == aarch64 ]]; then
   _arch=aarch64
@@ -19,17 +19,17 @@ _patchver=1
 _updatever=4
 _releasever=${_majorver}.${_minorver}.${_securityver}.${_patchver}
 pkgver=${_releasever}.u${_updatever}
-pkgrel=1
+pkgrel=2
 pkgdesc='OpenJDK Java Development Kit and Runtime Environment (mingw-w64)'
 arch=('any')
-mingw_arch=('ucrt64' 'clang64' 'clangarm64')
+mingw_arch=('ucrt64' 'clang64')
 url='https://openjdk.java.net/'
 license=('spdx:GPL-2.0-only WITH Classpath-exception-2.0')
-options=('!strip' '!buildflags' '!makeflags')
+options=('!strip' '!buildflags' '!makeflags' '!emptydirs')
 makedepends=(
   $( (( _bootstrap )) || echo "${MINGW_PACKAGE_PREFIX}-openjdk-jdk")
   "${MINGW_PACKAGE_PREFIX}-autotools"
-  "${MINGW_PACKAGE_PREFIX}-clang"
+  "${MINGW_PACKAGE_PREFIX}-cc"
   "${MINGW_PACKAGE_PREFIX}-lld"
   "unzip"
   "zip"
@@ -59,7 +59,7 @@ source=(
   0104-provide-gcc-seh-compat.patch
 )
 sha256sums=('93eb9316f5c932929cb91dd6781d5537e972661ac4b9f8037de35bef4e1181bc'
-            'a0b310042cc66acfc9c1ab09b4b1d824870a8fdd8db539034db1ec6f78a4be5f'
+            'SKIP'
             '3b2f140ab082aed3f2a0e3002889ca957fc8879979de99d0a0940161ac5268d9'
             '19efeff0770ff2a07299b76f20bc266b075c4872c2b9610c5562003f41c7b1aa'
             'd62948d62672099648b0f02f01bae8427ade41beb37ac2c44156c9a7db97154b'
@@ -77,9 +77,9 @@ sha256sums=('93eb9316f5c932929cb91dd6781d5537e972661ac4b9f8037de35bef4e1181bc'
             'ca4f95a9140109d70fd18c52c00868f1f2a28ebbdd19e61ba8d4ece150bcf026'
             'fe813fa8def402b1f7e1df245075df22abbfb51ca781d59ddf2cbd2158ccead7'
             'a3ece5692c8265fe6928f310c62e46e35764ffd2eaf276a815a06e36eb2ce6e9'
-            'aca4e8d34c8df15a7f8e715e95bb100d01ff2fe6a6f3e082e554cbf9512c975e'
+            'SKIP'
             'de3ee251c1318fada6d9496155429b77c6d8338223c081eac7f89f23fe3dbcfd'
-            '962227a2b81ad149141943df9e63d0e2121be8790e0b0510b917efbda9bcb694')
+            '66cf55c1ceaae37939b7c3a1e69f7c3ffe438604785a7f98517f8dd12fceed3e')
 if (( _bootstrap )); then
   source+=("https://download.bell-sw.com/java/${_releasever}+5/bellsoft-jdk${_releasever}+5-windows-${_arch}.zip")
   sha256sums+=('SKIP')
@@ -94,7 +94,9 @@ apply_patch_with_msg() {
 
 prepare() {
   mv jdk${_majorver}u-jdk-${_releasever}-${_updatever} ${_realname}
-  mv jdk-${_releasever} stage0-jdk
+  if (( _bootstrap )); then
+    mv jdk-${_releasever} stage0-jdk
+  fi
 
   cd ${_realname}
 
@@ -126,11 +128,11 @@ prepare() {
 }
 
 build() {
-  export CC=clang
-  export CXX=clang++
+  export CC=${CC}
+  export CXX=${CXX}
 
   local _configure_args=(
-    --with-toolchain-type=clang
+    --with-toolchain-type=${CC}
     --with-vendor-name='MSYS2'
     --with-vendor-url='https://github.com/msys2/MINGW-packages/tree/master/mingw-w64-openjdk'
     --with-vendor-bug-url='https://github.com/msys2/MINGW-packages/issues'
@@ -146,27 +148,38 @@ build() {
       --with-boot-jdk-jvmargs="-XX:UseSVE=0 -Xmx2G -Xss4M"
       --enable-branch-protection
     )
+  else
+    _configure_args+=(
+      --with-extra-cflags="-Wno-incompatible-pointer-types -Wno-pointer-sign"
+    )
   fi
 
   if (( _bootstrap )); then
-  # STAGE 1: Bootstrap using temporary Stage-0 binary JDK
-  local _stage0_jdk="${srcdir}/stage0-jdk"
+    # STAGE 1: Bootstrap using temporary Stage-0 binary JDK
+    local _stage0_jdk="${srcdir}/stage0-jdk"
 
-  msg2 "Configuring Stage 1 (Bootstrapped by ${_stage0_jdk})..."
-  mkdir -p "${srcdir}/stage1-jdk" && cd "${srcdir}/stage1-jdk"
+    msg2 "Configuring Stage 1 (Bootstrapped by ${_stage0_jdk})..."
+    mkdir -p "${srcdir}/stage1-jdk" && cd "${srcdir}/stage1-jdk"
 
-  MSYS2_ARG_CONV_EXCL="*" \
-  "${srcdir}"/${_realname}/configure \
-    --with-boot-jdk="${_stage0_jdk}" \
-    "${_configure_args[@]}"
+    MSYS2_ARG_CONV_EXCL="*" \
+    "${srcdir}"/${_realname}/configure \
+      --with-boot-jdk="${_stage0_jdk}" \
+      "${_configure_args[@]}"
 
-  msg2 "Building Stage 1..."
-  make JOBS=$(nproc) images
+    msg2 "Building Stage 1..."
+    make JOBS=$(nproc) images
 
-  # STAGE 2: Self-hosted rebuild using Stage 1 output
-  local _stage1_jdk="${srcdir}/stage1-jdk/images/jdk"
+    # STAGE 2: Self-hosted rebuild using Stage 1 output
+    local _stage1_jdk="${srcdir}/stage1-jdk/images/jdk"
 
-  msg2 "Configuring Stage 2 (Self-hosted using Stage 1)..."
+    msg2 "Configuring Stage 2 (Self-hosted using Stage 1)..."
+  else
+    # STAGE 2: Self-hosted rebuild using system JDK
+    local _stage1_jdk="${MINGW_PREFIX}/."
+
+    msg2 "Configuring Stage 2 (Self-hosted using system JDK)..."
+  fi
+
   mkdir -p "${srcdir}/stage2-jdk" && cd "${srcdir}/stage2-jdk"
 
   MSYS2_ARG_CONV_EXCL="*" \
@@ -175,12 +188,6 @@ build() {
     "${_configure_args[@]}"
 
   msg2 "Building Stage 2..."
-  else
-    MSYS2_ARG_CONV_EXCL="*" \
-    "${srcdir}"/${_realname}/configure \
-      "${_configure_args[@]}"
-  fi
-
   make JOBS=$(nproc) images
 }
 
